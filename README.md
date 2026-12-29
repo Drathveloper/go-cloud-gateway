@@ -507,12 +507,16 @@ the stream of the request ends. As with any response sent before the request is 
 it writes to see it: one that only reads once it has sent everything keeps writing to a
 connection that is closed half a second later, and may get a connection reset instead.
 
-Any other response that does not need the rest of the request body, such as a `429`, a
-`502`, a `503` or the response of a backend that answers before the end of the upload,
-waits for that rest for 100 milliseconds at most. A body that is complete by then, which
-is the usual case, keeps its connection; past that moment the response is sent and the
-connection is closed, as above. Without it the client of a slow upload would only learn
+An error of the gateway that does not need the rest of the request body, such as a `429`, a
+`502` or a `503`, waits for that rest for 100 milliseconds at most. A body that is complete by
+then, which is the usual case, keeps its connection; past that moment the response is sent and
+the connection is closed, as above. Without it the client of a slow upload would only learn
 that it was rejected once it had sent everything.
+
+The response of a backend that answers before the end of the upload waits for the same 100
+milliseconds. Past that moment it is sent while the rest of the body keeps flowing to the
+backend, which may need it to finish the response, and the connection is closed once the
+response ends. The route timeout still bounds the whole exchange.
 
 That is the wrong shape for long-lived responses such as Server-Sent Events, which would
 be cut when the timeout expires. Mark those routes as streaming:
@@ -553,6 +557,10 @@ In the second case HTTP/1.1 needs the client to read the response while it is st
 sending the request, which is what the gateway asks of the connection
 (`http.ResponseController.EnableFullDuplex`). On HTTP/2 the deadline of a read is a timer of
 the stream: it also expires when the backend stops taking the body for that long.
+
+The response ends when the backend ends it, also when the client has not finished its request
+body: on HTTP/1.1 the rest of the body gets 100 milliseconds, and the connection is closed if
+it is not complete by then.
 
 The server `ReadTimeout` and `WriteTimeout` (`bootstrap.ServerOpts`) are also deadlines,
 for the whole request and for the whole response, and start counting before the route

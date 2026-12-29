@@ -27,7 +27,9 @@ type connRecorder struct {
 	http.ResponseWriter
 
 	// deadlineErr is the error SetReadDeadline answers with.
-	deadlineErr   error
+	deadlineErr error
+	// fullDuplexErr is the error EnableFullDuplex answers with.
+	fullDuplexErr error
 	readDeadlines []time.Time
 	fullDuplex    int
 	mu            sync.Mutex
@@ -48,7 +50,7 @@ func (r *connRecorder) EnableFullDuplex() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.fullDuplex++
-	return nil
+	return r.fullDuplexErr
 }
 
 func (r *connRecorder) deadlines() []time.Time {
@@ -441,8 +443,140 @@ func TestRequestBody_Release(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "onetwo", string(content))
 	deadlines := recorder.deadlines()
-	require.Len(t, deadlines, 1, "expected the deadline of the renewal alone")
-	assert.False(t, deadlines[0].IsZero(), "expected the last deadline to be kept")
+	require.Len(t, deadlines, 2, "expected the deadlines of the renewal and of the release alone")
+	// A read that is still waiting for the client would hold back the end of the
+	// response for as long as the deadline of the renewal.
+	assert.False(t, deadlines[1].IsZero(), "expected the last deadline to be kept")
+	assert.False(t, deadlines[1].After(time.Now().Add(unreadBodyGrace)), "deadline %s is too late", deadlines[1])
+}
+
+// A backend that answers before the end of the request body may need the rest of it to
+// finish its response: the body keeps flowing, without a deadline that would cut it, once
+// it has had a moment to come to its end.
+func TestRequestBody_KeepFlowing(t *testing.T) {
+	// startReading reads the first chunk, as the http transport does when it forwards a
+	// body to the backend.
+	startReading := func(t *testing.T, body *requestBody) {
+		t.Helper()
+		_, err := body.Read(make([]byte, len("one")))
+		require.NoError(t, err)
+	}
+	t.Run("body that is still arriving after the grace should flow without a deadline", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			recorder := newConnRecorder()
+			body := newTrackedBody(t, &scriptedBody{chunks: []string{"one", "two"}}, recorder)
+			startReading(t, body)
+			start := time.Now()
+
+			assert.True(t, body.keepFlowing(t.Context()))
+
+			assert.Equal(t, unreadBodyGrace, time.Since(start))
+			assert.Equal(t, 1, recorder.fullDuplexCalls())
+			assert.Empty(t, recorder.deadlines())
+
+			// The response has been sent: nothing needs the rest of the body, and it has
+			// already had its grace.
+			body.release()
+
+			deadlines := recorder.deadlines()
+			require.Len(t, deadlines, 1)
+			assert.False(t, deadlines[0].After(time.Now()), "deadline %s is too late", deadlines[0])
+		})
+	})
+	t.Run("body that ends within the grace should be answered then", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			recorder := newConnRecorder()
+			body := newTrackedBody(t, &scriptedBody{chunks: []string{"one", "two"}}, recorder)
+			startReading(t, body)
+			start := time.Now()
+			go func() {
+				time.Sleep(unreadBodyGrace / 4)
+				_, _ = io.ReadAll(body)
+			}()
+
+			assert.False(t, body.keepFlowing(t.Context()))
+
+			assert.Equal(t, unreadBodyGrace/4, time.Since(start))
+			assert.Zero(t, recorder.fullDuplexCalls())
+			assert.Empty(t, recorder.deadlines())
+		})
+	})
+	t.Run("exchange that is cancelled should not wait for the grace", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			body := newTrackedBody(t, &scriptedBody{chunks: []string{"one", "two"}}, newConnRecorder())
+			startReading(t, body)
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			start := time.Now()
+
+			body.keepFlowing(ctx)
+
+			assert.Zero(t, time.Since(start))
+		})
+	})
+	t.Run("body read to the end should be answered at once", func(t *testing.T) {
+		recorder := newConnRecorder()
+		body := newTrackedBody(t, &scriptedBody{chunks: []string{"one"}}, recorder)
+		_, err := io.ReadAll(body)
+		require.NoError(t, err)
+
+		assert.False(t, body.keepFlowing(t.Context()))
+
+		assert.Zero(t, recorder.fullDuplexCalls())
+		assert.Empty(t, recorder.deadlines())
+	})
+	// The http transport sends the headers of the request before it reads its body: a
+	// backend can answer in between.
+	t.Run("body whose first read comes after the response should flow", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			recorder := newConnRecorder()
+			body := newTrackedBody(t, &scriptedBody{chunks: []string{"one", "two"}}, recorder)
+			go func() {
+				time.Sleep(time.Millisecond)
+				_, _ = body.Read(make([]byte, len("one")))
+			}()
+
+			assert.True(t, body.keepFlowing(t.Context()))
+
+			assert.Equal(t, 1, recorder.fullDuplexCalls())
+			assert.Empty(t, recorder.deadlines())
+		})
+	})
+	t.Run("body nobody reads should be given up on after the grace", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			recorder := newConnRecorder()
+			body := newTrackedBody(t, &scriptedBody{chunks: []string{"one"}}, recorder)
+			start := time.Now()
+
+			assert.False(t, body.keepFlowing(t.Context()))
+
+			assert.Zero(t, recorder.fullDuplexCalls())
+			assert.Equal(t, []time.Time{start.Add(unreadBodyGrace)}, recorder.deadlines())
+		})
+	})
+	t.Run("response writer without full duplex should give up on the body", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			recorder := newConnRecorder()
+			recorder.fullDuplexErr = http.ErrNotSupported
+			body := newTrackedBody(t, &scriptedBody{chunks: []string{"one", "two"}}, recorder)
+			startReading(t, body)
+
+			assert.False(t, body.keepFlowing(t.Context()))
+
+			assert.Len(t, recorder.deadlines(), 1)
+		})
+	})
+	t.Run("http/2 request should be left alone", func(t *testing.T) {
+		recorder := newConnRecorder()
+		body := newTrackedBody(t, &scriptedBody{chunks: []string{"one", "two"}}, recorder)
+		body.http1 = false
+		startReading(t, body)
+
+		assert.False(t, body.keepFlowing(t.Context()))
+
+		assert.Zero(t, recorder.fullDuplexCalls())
+		assert.Empty(t, recorder.deadlines())
+	})
 }
 
 // Closing a body makes net/http read what is left of it: a body that is closed before
@@ -501,24 +635,23 @@ func TestRequestBody_Close(t *testing.T) {
 
 // A response that does not need the rest of the request body only waits for it for a
 // moment, on HTTP/1, where the server reads it before it writes the response.
-func TestRequestBody_GiveUpAfter(t *testing.T) {
-	const grace = 50 * time.Millisecond
+func TestRequestBody_GiveUp(t *testing.T) {
 	t.Run("unfinished body should get a deadline for what is left of it", func(t *testing.T) {
 		recorder := newConnRecorder()
 		body := newTrackedBody(t, &scriptedBody{chunks: []string{"one"}}, recorder)
 		start := time.Now()
 
-		body.giveUpAfter(grace)
+		body.giveUp()
 
 		deadlines := recorder.deadlines()
 		require.Len(t, deadlines, 1)
-		assert.False(t, deadlines[0].Before(start.Add(grace)), "deadline %s is too early", deadlines[0])
-		assert.False(t, deadlines[0].After(time.Now().Add(grace)), "deadline %s is too late", deadlines[0])
+		assert.False(t, deadlines[0].Before(start.Add(unreadBodyGrace)), "deadline %s is too early", deadlines[0])
+		assert.False(t, deadlines[0].After(time.Now().Add(unreadBodyGrace)), "deadline %s is too late", deadlines[0])
 	})
 	t.Run("end of the body should take the deadline off the connection", func(t *testing.T) {
 		recorder := newConnRecorder()
 		body := newTrackedBody(t, &scriptedBody{chunks: []string{"one"}}, recorder)
-		body.giveUpAfter(grace)
+		body.giveUp()
 
 		_, err := io.ReadAll(body)
 
@@ -530,7 +663,7 @@ func TestRequestBody_GiveUpAfter(t *testing.T) {
 	t.Run("failed read should keep the deadline", func(t *testing.T) {
 		recorder := newConnRecorder()
 		body := newTrackedBody(t, &scriptedBody{err: errClientGone}, recorder)
-		body.giveUpAfter(grace)
+		body.giveUp()
 
 		_, err := body.Read(make([]byte, 1))
 
@@ -543,7 +676,7 @@ func TestRequestBody_GiveUpAfter(t *testing.T) {
 		_, err := io.ReadAll(body)
 		require.NoError(t, err)
 
-		body.giveUpAfter(grace)
+		body.giveUp()
 
 		assert.Empty(t, recorder.deadlines())
 	})
@@ -552,7 +685,7 @@ func TestRequestBody_GiveUpAfter(t *testing.T) {
 		body := newTrackedBody(t, &scriptedBody{chunks: []string{"one"}}, recorder)
 		body.Abandon()
 
-		body.giveUpAfter(grace)
+		body.giveUp()
 
 		deadlines := recorder.deadlines()
 		require.Len(t, deadlines, 1)
@@ -561,13 +694,27 @@ func TestRequestBody_GiveUpAfter(t *testing.T) {
 	t.Run("released body should not have its deadline cleared by a late read", func(t *testing.T) {
 		recorder := newConnRecorder()
 		body := newTrackedBody(t, &scriptedBody{chunks: []string{"one"}}, recorder)
-		body.giveUpAfter(grace)
+		body.giveUp()
 		body.release()
 
 		_, err := io.ReadAll(body)
 
 		require.NoError(t, err)
 		assert.Len(t, recorder.deadlines(), 1)
+	})
+	t.Run("second call should not make the grace longer", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			recorder := newConnRecorder()
+			body := newTrackedBody(t, &scriptedBody{chunks: []string{"one"}}, recorder)
+			body.giveUp()
+			time.Sleep(unreadBodyGrace / 2)
+
+			body.giveUp()
+
+			deadlines := recorder.deadlines()
+			require.Len(t, deadlines, 2)
+			assert.Equal(t, deadlines[0], deadlines[1])
+		})
 	})
 	t.Run("http/2 request should keep the stream as it is", func(t *testing.T) {
 		recorder := newConnRecorder()
@@ -578,14 +725,14 @@ func TestRequestBody_GiveUpAfter(t *testing.T) {
 		body := trackRequestBody(recorder, request)
 		require.NotNil(t, body)
 
-		body.giveUpAfter(grace)
+		body.giveUp()
 
 		assert.Empty(t, recorder.deadlines())
 	})
 	t.Run("request without a body should do nothing", func(t *testing.T) {
 		var body *requestBody
 
-		assert.NotPanics(t, func() { body.giveUpAfter(grace) })
+		assert.NotPanics(t, func() { body.giveUp() })
 	})
 }
 
@@ -593,6 +740,7 @@ func TestRequestBody_NoBody(t *testing.T) {
 	var body *requestBody
 
 	assert.NotPanics(t, func() {
+		assert.False(t, body.keepFlowing(t.Context()))
 		body.renewReadDeadline(time.Minute)
 		body.Abandon()
 		body.release()

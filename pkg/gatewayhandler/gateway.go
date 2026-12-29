@@ -97,7 +97,7 @@ func (h *GatewayHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 			// before it writes the response.
 			body.Abandon()
 		} else {
-			body.giveUpAfter(unreadBodyGrace)
+			body.giveUp()
 		}
 		closeAfterAbandonedBody(writer, request, body)
 		h.errHandler.Handle(ctx, err, writer)
@@ -106,14 +106,15 @@ func (h *GatewayHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 		}
 		return
 	}
+	if !ctx.Route.Streaming && body.keepFlowing(ctx) {
+		// The backend answered without waiting for the end of the body.
+		writer.Header().Set("Connection", "close")
+	}
 	// The timeout may have fired while the gateway was returning its response.
 	closeAfterAbandonedBody(writer, request, body)
 	if ctx.Route.Streaming {
 		// The read side of what writeResponse does with the write deadline.
 		body.renewReadDeadline(ctx.Route.Timeout)
-	} else {
-		// The backend answered without waiting for the end of the body.
-		body.giveUpAfter(unreadBodyGrace)
 	}
 	h.writeResponse(writer, ctx)
 }
