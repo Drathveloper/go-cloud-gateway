@@ -482,11 +482,6 @@ func TestGap_H2Backend_RouteTimeoutIsAnsweredWhileTheRequestBodyIsSent(t *testin
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if tt.streaming {
-				// The HTTP/2 transport reports the timeout of a streaming route as a
-				// context.Canceled, answered 499, on master as well.
-				t.Skip("answered 499 instead of 504 until #33 is merged")
-			}
 			backend, proto := newGapH2Backend(t, answerAfterTheBody)
 			addr, _, _ := gapGateway{
 				backendURL: backend,
