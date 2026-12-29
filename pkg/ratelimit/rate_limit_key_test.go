@@ -79,6 +79,43 @@ func TestNewPathAndMethodKeyFuncBuilder(t *testing.T) {
 	}
 }
 
+// The forms of a path that take a request to the same route share their bucket.
+func TestPathKeyFuncs_SameKeyForTheSameRoute(t *testing.T) {
+	tests := []struct {
+		name     string
+		target   string
+		expected string
+	}{
+		{name: "clean path should be the key", target: "/a/b", expected: "/a/b"},
+		{name: "trailing separator should be ignored", target: "/a/b/", expected: "/a/b"},
+		{name: "encoded separator should be a separator", target: "/a%2Fb", expected: "/a/b"},
+		{name: "repeated separators should count as one", target: "/a%2F%2Fb", expected: "/a/b"},
+		{name: "root should be the key", target: "/", expected: "/"},
+		{name: "case should be kept", target: "/A/b", expected: "/A/b"},
+		{name: "empty path should be the empty key", target: "", expected: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			requestURL, err := url.Parse(tt.target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := gateway.NewGatewayContext(t.Context(), &gateway.Route{}, &gateway.Request{
+				URL:    requestURL,
+				Method: "GET",
+			})
+			defer cancel()
+
+			if actual := ratelimit.NewPathKeyFunc()(ctx); actual != tt.expected {
+				t.Errorf("expected key %q actual %q", tt.expected, actual)
+			}
+			if actual := ratelimit.NewPathAndMethodKeyFunc()(ctx); actual != "GET"+tt.expected {
+				t.Errorf("expected key %q actual %q", "GET"+tt.expected, actual)
+			}
+		})
+	}
+}
+
 func TestNewHeaderKeyFuncBuilder_ShouldSucceed(t *testing.T) {
 	builder := ratelimit.NewHeaderKeyFuncBuilder()
 

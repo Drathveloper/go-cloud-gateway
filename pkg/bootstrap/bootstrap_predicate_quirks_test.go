@@ -99,7 +99,7 @@ gateway:
         - name: Path
           args:
             patterns:
-              - /rewritten/*
+              - /rewritten/**
       filters:
         - name: RewritePath
           args:
@@ -304,10 +304,16 @@ func predicateQuirkCases() []predicateQuirkCase {
 			expectedHeaderLines: 1,
 		},
 		{
-			name:            "path predicate should keep an encoded slash inside its segment",
+			name:            "path predicate should route an encoded slash like a real one",
+			method:          http.MethodGet,
+			target:          "/admin%2Fusers",
+			expectedBackend: "admin",
+		},
+		{
+			name:            "path predicate should split the segments at an encoded slash",
 			method:          http.MethodGet,
 			target:          "/static/a%2Fb.css",
-			expectedBackend: "stylesheet",
+			expectedBackend: "nested-stylesheet",
 		},
 		{
 			name:            "path predicate should split the segments at a real slash",
@@ -322,22 +328,24 @@ func predicateQuirkCases() []predicateQuirkCase {
 			expectedBackend: "files",
 		},
 		{
-			// The mux redirects a real dot segment, but an encoded slash hides this one
-			// from it. The gateway does not resolve it either: it stays inside the
-			// segment that /public/* matches, and the backend receives it as it came.
-			name:            "path predicate should keep a dot segment with an encoded slash inside its segment",
-			method:          http.MethodGet,
-			target:          "/public/..%2Fadmin",
-			expectedBackend: "public",
+			// The routes match the decoded path and a backend may resolve the dot segment:
+			// without the redirect the request would get around the route of /admin/**.
+			name:             "dot segment with an encoded slash should be redirected like a real one",
+			method:           http.MethodGet,
+			target:           "/public/..%2Fadmin/users",
+			expectedLocation: "/admin/users",
 		},
 		{
-			// An encoded dot segment is not redirected by the mux either. It is a segment
-			// like any other: three of them do not match /public/*, and the first one
-			// keeps the request away from /admin/**.
-			name:            "path predicate shouldn't resolve an encoded dot segment",
+			name:             "encoded dot segment should be redirected like a real one",
+			method:           http.MethodGet,
+			target:           "/public/%2E%2E/admin/users",
+			expectedLocation: "/admin/users",
+		},
+		{
+			name:            "path predicate should take a repeated encoded slash as one",
 			method:          http.MethodGet,
-			target:          "/public/%2E%2E/admin",
-			expectedBackend: "",
+			target:          "/files%2F%2Fmy%20file",
+			expectedBackend: "files",
 		},
 		{
 			name:             "mux should redirect a dot segment before any route is tried",
@@ -352,9 +360,7 @@ func predicateQuirkCases() []predicateQuirkCase {
 			expectedBackend: "admin",
 		},
 		{
-			// RewritePath works on the decoded path and builds a new one out of it: the
-			// route is chosen with the encoded slash inside its segment, but the path the
-			// filter writes has a real one.
+			// RewritePath works on the decoded path and builds a new one out of it.
 			name:                  "rewrite path should send a real slash where the client sent an encoded one",
 			method:                http.MethodGet,
 			target:                "/rewritten/a%2Fb",

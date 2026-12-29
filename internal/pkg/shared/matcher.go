@@ -15,17 +15,15 @@ const (
 // PathPattern is a path pattern compiled once, so that matching a request path does not
 // have to split the pattern again.
 //
-// A pattern is a list of segments separated by '/'. Leading and trailing separators are
-// not significant. A segment is either:
+// A pattern is a list of segments separated by '/'. Leading, trailing and repeated
+// separators are not significant, neither in the pattern nor in the path. A segment is
+// either:
 //
 //   - '**', which matches any number of path segments, including none.
 //   - a literal that may contain '*', which matches any number of characters within the
 //     segment, and '?', which matches exactly one character.
 //
 // The empty pattern only matches the empty path.
-//
-// Match takes a decoded path and MatchEscaped an escaped one. They only disagree on a path
-// with an encoded separator ("%2F"): decoded, it splits the segment it is in.
 type PathPattern struct {
 	segments []string
 	empty    bool
@@ -37,14 +35,18 @@ func CompilePathPattern(pattern string) PathPattern {
 	if pattern == "" {
 		return PathPattern{empty: true}
 	}
-	segments := strings.Split(strings.Trim(pattern, string(pathSeparator)), string(pathSeparator))
+	segments := strings.FieldsFunc(pattern, func(char rune) bool { return char == pathSeparator })
+	if len(segments) == 0 {
+		// The root is a path of one empty segment: see matchSegments.
+		segments = []string{""}
+	}
 	return PathPattern{
 		segments: segments,
 		matchAll: len(segments) == 1 && segments[0] == recursiveWildcard,
 	}
 }
 
-// Match reports whether the decoded path matches the pattern.
+// Match reports whether the path matches the pattern.
 func (p *PathPattern) Match(path string) bool {
 	if p.empty {
 		return path == ""
@@ -53,29 +55,6 @@ func (p *PathPattern) Match(path string) bool {
 		return true
 	}
 	return p.matchSegments(strings.Trim(path, string(pathSeparator)))
-}
-
-// MatchEscaped reports whether the escaped path, the one the client sent, matches the
-// pattern.
-//
-// The path is split into segments on the separators it has before decoding, and each
-// segment is percent-decoded while it is compared. An encoded separator ("%2F") is thus
-// one more character of its segment, which '*' and '?' can match, instead of the end of
-// it: "/static/a%2Fb.css" has the segments "static" and "a/b.css". Any other escape
-// compares equal to the character it stands for, as in Match: for a path without an
-// encoded separator both report the same.
-//
-// The path is expected to be a valid encoding, such as the result of url.URL.EscapedPath.
-// A '%' that does not start an escape is taken as it is. Like Match, it walks the path in
-// place without allocating.
-func (p *PathPattern) MatchEscaped(escapedPath string) bool {
-	if p.empty {
-		return escapedPath == ""
-	}
-	if p.matchAll {
-		return true
-	}
-	return p.matchEscapedSegments(strings.Trim(escapedPath, string(pathSeparator)))
 }
 
 // matchSegments matches the pattern against a path without leading and trailing
@@ -114,43 +93,19 @@ func (p *PathPattern) matchSegments(path string) bool {
 	return patternIdx == len(p.segments)
 }
 
-// matchEscapedSegments is matchSegments for an escaped path: the segments are the ones of
-// the escaped path and are decoded by simpleMatchEscaped while they are compared.
-func (p *PathPattern) matchEscapedSegments(path string) bool {
-	patternIdx, pathPos := 0, 0
-	wildcardIdx, wildcardPos := -1, 0
-	for pathPos <= len(path) {
-		if patternIdx < len(p.segments) && p.segments[patternIdx] == recursiveWildcard {
-			wildcardIdx, wildcardPos = patternIdx, pathPos
-			patternIdx++
-			continue
-		}
-		segment, next := nextSegment(path, pathPos)
-		if patternIdx < len(p.segments) && simpleMatchEscaped(p.segments[patternIdx], segment) {
-			patternIdx++
-			pathPos = next
-			continue
-		}
-		if wildcardIdx == -1 {
-			return false
-		}
-		_, wildcardPos = nextSegment(path, wildcardPos)
-		patternIdx, pathPos = wildcardIdx+1, wildcardPos
-	}
-	for patternIdx < len(p.segments) && p.segments[patternIdx] == recursiveWildcard {
-		patternIdx++
-	}
-	return patternIdx == len(p.segments)
-}
-
 // nextSegment returns the path segment that starts at pos and the offset of the segment
-// after it, which is past the end of the path for the last segment.
+// after it, which is past the end of the path for the last segment. Repeated separators
+// count as one: "/admin//users" is the path "/admin/users".
 func nextSegment(path string, pos int) (string, int) {
 	end := strings.IndexByte(path[pos:], pathSeparator)
 	if end == -1 {
 		return path[pos:], len(path) + 1
 	}
-	return path[pos : pos+end], pos + end + 1
+	next := pos + end + 1
+	for next < len(path) && path[next] == pathSeparator {
+		next++
+	}
+	return path[pos : pos+end], next
 }
 
 //nolint:cyclop
@@ -183,71 +138,6 @@ func simpleMatch(pattern, str string) bool {
 	return pIdx == len(pattern)
 }
 
-// simpleMatchEscaped is simpleMatch for an escaped segment: every step reads one decoded
-// character of the segment, which takes one byte of it or the three of an escape.
-//
-//nolint:cyclop
-func simpleMatchEscaped(pattern, str string) bool {
-	pIdx, sIdx := 0, 0
-	starIdx, match := -1, 0
-	for sIdx < len(str) {
-		char, width := escapedChar(str, sIdx)
-		switch {
-		case pIdx < len(pattern) && pattern[pIdx] == '*':
-			starIdx = pIdx
-			match = sIdx
-			pIdx++
-		case pIdx < len(pattern) && (pattern[pIdx] == char || pattern[pIdx] == '?'):
-			pIdx++
-			sIdx += width
-		case starIdx != -1:
-			pIdx = starIdx + 1
-			_, skipped := escapedChar(str, match)
-			match += skipped
-			sIdx = match
-		default:
-			return false
-		}
-	}
-	for pIdx < len(pattern) && pattern[pIdx] == '*' {
-		pIdx++
-	}
-
-	return pIdx == len(pattern)
-}
-
-// escapedChar returns the decoded character at pos of an escaped string and the number of
-// bytes it takes there: three for an escape ("%2F") and one for anything else.
-func escapedChar(str string, pos int) (byte, int) {
-	const escapeLen = 3
-	if str[pos] != '%' || pos+escapeLen > len(str) {
-		return str[pos], 1
-	}
-	high, low := hexValue(str[pos+1]), hexValue(str[pos+2])
-	if high == notHex || low == notHex {
-		return str[pos], 1
-	}
-	return high<<4 | low, escapeLen
-}
-
-// notHex is the value hexValue returns for a character that is not a hex digit.
-const notHex = 0xff
-
-// hexValue returns the value of a hex digit, or notHex.
-func hexValue(char byte) byte {
-	const letterOffset = 10
-	switch {
-	case char >= '0' && char <= '9':
-		return char - '0'
-	case char >= 'a' && char <= 'f':
-		return char - 'a' + letterOffset
-	case char >= 'A' && char <= 'F':
-		return char - 'A' + letterOffset
-	default:
-		return notHex
-	}
-}
-
 // HostPattern is a host pattern compiled once.
 //
 // A pattern is a host name whose labels are separated by '.'. It can contain:
@@ -260,7 +150,8 @@ func hexValue(char byte) byte {
 //
 // Matching is case-insensitive, as host names are. The port of the host is ignored unless
 // the pattern has one itself: "example.org" matches "example.org:8080", while
-// "example.org:8080" only matches that host on that port.
+// "example.org:8080" only matches that host on that port. The final dot of a fully
+// qualified name is ignored too: "example.org." is the host "example.org".
 type HostPattern struct {
 	regex    *regexp.Regexp
 	literal  string
@@ -270,7 +161,7 @@ type HostPattern struct {
 
 // CompileHostPattern compiles the given host pattern.
 func CompileHostPattern(pattern string) (HostPattern, error) {
-	pattern = strings.ToLower(pattern)
+	pattern = withoutRootDot(strings.ToLower(pattern))
 	if pattern == recursiveWildcard {
 		return HostPattern{matchAll: true}, nil
 	}
@@ -293,6 +184,7 @@ func (p *HostPattern) Match(host string) bool {
 	if p.matchAll {
 		return true
 	}
+	host = withoutRootDot(host)
 	if !p.withPort {
 		host = hostWithoutPort(host)
 	}
@@ -330,6 +222,16 @@ func hostPatternToRegex(pattern string) string {
 	}
 	regex.WriteByte('$')
 	return regex.String()
+}
+
+// withoutRootDot returns the host, port included, without the dot a fully qualified name
+// ends with. It only allocates for a host that has both that dot and a port.
+func withoutRootDot(host string) string {
+	name := hostWithoutPort(host)
+	if len(name) <= 1 || name[len(name)-1] != '.' {
+		return host
+	}
+	return name[:len(name)-1] + host[len(name):]
 }
 
 // hostWithoutPort returns the host without its port, if it has one. An IPv6 literal

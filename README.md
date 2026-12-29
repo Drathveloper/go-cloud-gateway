@@ -273,22 +273,19 @@ The `Path` predicate matches the request path segment by segment:
 * `**` matches any number of segments, including none: `/api/**/users/*` matches
   `/api/users/7` and `/api/v1/tenants/users/7`.
 * `*` matches any number of characters within a segment and `?` exactly one.
-* The segments are the ones of the path as the client sent it, split at its `/`. Each one is
-  percent-decoded before it is compared: `/files/my%20file` matches the pattern `/files/my file`.
-* An encoded slash (`%2F`) does not end a segment: it is one more character of it, which `*` and `?` can
-  match. `/static/a%2Fb.css` matches `/static/*.css` and does not match `/static/*/b.css`, which is the
-  pattern for `/static/a/b.css`.
 
-Dot segments are not resolved by the `Path` predicate. The server redirects a request with `/./`, `/../`
-or `//` in its path to the clean path with a `307` before any route is tried, but only when they are not
-encoded: `/public/%2E%2E/admin` and `/public/..%2Fadmin` are matched as they are, the first one as the
-segments `public`, `..` and `admin` and the second one as `public` and `../admin`. Neither matches a
-route for `/admin/**`, and both match `/public/**`, whose backend receives them as the client sent them.
+A request goes to the same route however the client writes its path, so that a route and its filters
+cannot be avoided with another form of the same path:
 
-A route is therefore not a barrier in front of a path of its backend when another route reaches the same
-backend: `/admin%2Fusers` is the single segment `admin/users`, so it does not match `/admin/**` and is
-served by the next route that matches it, such as one for `/**`, without the filters of the first. A
-backend that decodes `%2F` before it routes takes it for `/admin/users`: it has to protect that path itself.
+* The path is percent-decoded before it is matched: `/files/my%20file` matches `/files/my file`. An
+  encoded slash (`%2F`) is a slash: `/admin%2Fusers` matches what `/admin/users` does.
+* Trailing and repeated slashes are ignored: `/admin/users/` and `/admin%2F%2Fusers` match
+  `/admin/users`.
+* A path with a dot segment (`/./` or `/../`), encoded or not, is redirected with a `307` to the path it
+  stands for before any route is tried: `/public/../admin`, `/public/%2E%2E/admin` and
+  `/public/..%2Fadmin` are redirected to `/admin`. So is one with a repeated slash that is not encoded.
+
+Paths are case-sensitive, and a path parameter (`/admin;v=1/users`) is part of its segment.
 
 The backend receives the path as the client encoded it, `%2F` included. The exception is a path changed
 by `RewritePath`: the filter works on the decoded path, so the path it writes has a `/` where the client
@@ -301,6 +298,7 @@ or the `:authority` pseudo-header in HTTP/2:
   character. Everything else is literal: a pattern is not a regular expression.
 * The port is ignored unless the pattern has one: `example.org` matches
   `example.org:8080`, while `example.org:8080` only matches that port.
+* The final dot of a fully qualified name is ignored: `example.org` matches `example.org.`.
 
 To match the host with a regular expression, use the `Header` predicate with `name: Host`, described
 below.
@@ -327,7 +325,7 @@ any case:
 
 | `name`              | What the predicate tests                                                              |
 |---------------------|---------------------------------------------------------------------------------------|
-| `Host`              | The host of the request, as the client sent it: with its port, if it sent one, and in the same case. It is not read as a list, and a request without a host does not match. |
+| `Host`              | The host of the request, as the client sent it: with its port and its final dot, if it sent them, and in the same case. It is not read as a list, and a request without a host does not match. |
 | `Transfer-Encoding` | The transfer coding of the request body. It can only be `chunked`, in lower case: the server rejects any other coding before the request is routed, and HTTP/2 has no transfer codings. |
 | `Trailer`           | Nothing: the gateway does not start. The server keeps the names the header announces, but not the value the client sent. |
 
@@ -493,8 +491,8 @@ finds the bucket empty is answered with `429 Too Many Requests`.
 | Key           | Requests are grouped by                                                                    |
 |---------------|--------------------------------------------------------------------------------------------|
 | `ip`          | The client address: the first entry of `X-Forwarded-For` when it is an IP, else `X-Real-Ip` when it is an IP, else the address of the connection. |
-| `path`        | The request path.                                                                          |
-| `path-method` | The request method and path.                                                               |
+| `path`        | The decoded request path, without trailing or repeated slashes.                            |
+| `path-method` | The request method and the path, as in `path`.                                             |
 | `header`      | The value of the header named by `header-name`.                                            |
 | `query`       | The value of the query parameter named by `query-param`.                                   |
 

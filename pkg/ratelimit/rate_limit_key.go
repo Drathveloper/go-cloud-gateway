@@ -2,6 +2,7 @@ package ratelimit
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/drathveloper/go-cloud-gateway/internal/pkg/shared"
 	"github.com/drathveloper/go-cloud-gateway/pkg/gateway"
@@ -93,16 +94,20 @@ func NewIPKeyFunc() KeyFunc {
 }
 
 // NewPathKeyFunc returns the path of the request as the key.
+//
+// The forms of a path that the Path predicate does not tell apart are the same key: see
+// pathKey.
 func NewPathKeyFunc() KeyFunc {
 	return func(ctx *gateway.Context) string {
-		return ctx.Request.URL.Path
+		return pathKey(ctx.Request.URL.Path)
 	}
 }
 
-// NewPathAndMethodKeyFunc returns the path and method of the request as the key.
+// NewPathAndMethodKeyFunc returns the path and method of the request as the key. The path
+// is the one of NewPathKeyFunc.
 func NewPathAndMethodKeyFunc() KeyFunc {
 	return func(ctx *gateway.Context) string {
-		return ctx.Request.Method + ctx.Request.URL.Path
+		return ctx.Request.Method + pathKey(ctx.Request.URL.Path)
 	}
 }
 
@@ -124,4 +129,18 @@ func NewHeaderKeyFunc(headerName string) KeyFunc {
 	return func(ctx *gateway.Context) string {
 		return ctx.Request.Headers.Get(headerName)
 	}
+}
+
+// pathKey returns the decoded path without its trailing and repeated separators, which do
+// not change the route of a request: with a key of its own for each form, a client would
+// get a new bucket by adding a "/". It does not allocate for a path without them.
+func pathKey(requestPath string) string {
+	const separator = "/"
+	for strings.Contains(requestPath, separator+separator) {
+		requestPath = strings.ReplaceAll(requestPath, separator+separator, separator)
+	}
+	if requestPath == separator {
+		return requestPath
+	}
+	return strings.TrimSuffix(requestPath, separator)
 }
