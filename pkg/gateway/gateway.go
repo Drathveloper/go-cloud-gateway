@@ -46,11 +46,12 @@ func NewGateway(client HTTPClient) *Gateway {
 // A context.Canceled that the timeout of a streaming route caused, from a filter or from
 // the http client, is reported as the context.DeadlineExceeded of a regular route: see
 // shared.AsRouteTimeout.
-//
-// A request body that is still arriving when the route times out is abandoned, when its
-// source allows it, so that the timeout is reported then and not when the client is done.
 func (g *Gateway) Do(ctx *Context) error {
 	if ctx.Request != nil {
+		// A request body that is still arriving when the route times out is abandoned,
+		// when its source allows it, so that the timeout is reported then and not when
+		// the client is done.
+		//
 		// Not ctx itself: what this registers may still be running once Do has
 		// returned, when the gateway context, which is pooled, may be released.
 		stopAbandon := ctx.Request.BodyReader.abandonOnTimeout(ctx.Context)
