@@ -285,6 +285,11 @@ encoded: `/public/%2E%2E/admin` and `/public/..%2Fadmin` are matched as they are
 segments `public`, `..` and `admin` and the second one as `public` and `../admin`. Neither matches a
 route for `/admin/**`, and both match `/public/**`, whose backend receives them as the client sent them.
 
+A route is therefore not a barrier in front of a path of its backend when another route reaches the same
+backend: `/admin%2Fusers` is the single segment `admin/users`, so it does not match `/admin/**` and is
+served by the next route that matches it, such as one for `/**`, without the filters of the first. A
+backend that decodes `%2F` before it routes takes it for `/admin/users`: it has to protect that path itself.
+
 The backend receives the path as the client encoded it, `%2F` included. The exception is a path changed
 by `RewritePath`: the filter works on the decoded path, so the path it writes has a `/` where the client
 sent `%2F`.
