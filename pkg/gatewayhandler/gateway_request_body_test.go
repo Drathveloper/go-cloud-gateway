@@ -366,3 +366,41 @@ func TestGatewayHandler_ServeHTTP_ReleasesTheRequestBody(t *testing.T) {
 	deadlines, _ := recorder.recorded()
 	assert.Len(t, deadlines, len(whileHandling), "expected no read deadline once the handler has returned")
 }
+
+// A backend that answers while the request body is still on its way may need the rest of
+// it: the body is only given up on once the response has been sent, and the response says
+// that its connection cannot be kept.
+func TestGatewayHandler_ServeHTTP_KeepsTheRequestBodyFlowingDuringTheResponse(t *testing.T) {
+	var deadlinesDuringTheResponse []time.Time
+	recorder := newReadDeadlineRecorder()
+	gw := &mockGateway{
+		doFunc: func(ctx *gateway.Context) error {
+			body := ctx.Request.BodyReader
+			go func() { _, _ = io.Copy(io.Discard, body) }()
+			response := gateway.NewReplayableBody(io.NopCloser(strings.NewReader("done")), 4)
+			response.ObserveStream(nil, func(int64, error) { deadlinesDuringTheResponse, _ = recorder.recorded() })
+			ctx.Response = &gateway.Response{Status: http.StatusOK, Headers: http.Header{}, BodyReader: response}
+			return nil
+		},
+	}
+	errHandler := &mockErrorHandler{
+		handleFunc: func(_ *gateway.Context, err error, _ http.ResponseWriter) {
+			t.Errorf("unexpected error: %v", err)
+		},
+	}
+	handler := gatewayhandler.NewGatewayHandler(gw, newRequestBodyRoutes(time.Minute, false), errHandler)
+	// The client sends nothing and never ends its body.
+	client, clientSide := io.Pipe()
+	defer clientSide.Close() //nolint:errcheck
+	request := newTestRequest(t, http.MethodPost, "http://localhost:8080/test", client)
+	request.ContentLength = -1
+
+	handler.ServeHTTP(recorder, request)
+
+	assert.Equal(t, "done", recorder.Body.String())
+	assert.Equal(t, "close", recorder.Header().Get("Connection"))
+	assert.Empty(t, deadlinesDuringTheResponse, "the request body was cut during the response")
+	deadlines, fullDuplex := recorder.recorded()
+	assert.Equal(t, 1, fullDuplex)
+	assert.Len(t, deadlines, 1, "expected the request body to be given up on after the response")
+}

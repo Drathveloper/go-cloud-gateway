@@ -468,7 +468,7 @@ func TestRequestBody_KeepFlowing(t *testing.T) {
 			startReading(t, body)
 			start := time.Now()
 
-			assert.True(t, body.keepFlowing(t.Context()))
+			assert.True(t, body.keepFlowing())
 
 			assert.Equal(t, unreadBodyGrace, time.Since(start))
 			assert.Equal(t, 1, recorder.fullDuplexCalls())
@@ -494,24 +494,11 @@ func TestRequestBody_KeepFlowing(t *testing.T) {
 				_, _ = io.ReadAll(body)
 			}()
 
-			assert.False(t, body.keepFlowing(t.Context()))
+			assert.False(t, body.keepFlowing())
 
 			assert.Equal(t, unreadBodyGrace/4, time.Since(start))
 			assert.Zero(t, recorder.fullDuplexCalls())
 			assert.Empty(t, recorder.deadlines())
-		})
-	})
-	t.Run("exchange that is cancelled should not wait for the grace", func(t *testing.T) {
-		synctest.Test(t, func(t *testing.T) {
-			body := newTrackedBody(t, &scriptedBody{chunks: []string{"one", "two"}}, newConnRecorder())
-			startReading(t, body)
-			ctx, cancel := context.WithCancel(t.Context())
-			cancel()
-			start := time.Now()
-
-			body.keepFlowing(ctx)
-
-			assert.Zero(t, time.Since(start))
 		})
 	})
 	t.Run("body read to the end should be answered at once", func(t *testing.T) {
@@ -520,7 +507,7 @@ func TestRequestBody_KeepFlowing(t *testing.T) {
 		_, err := io.ReadAll(body)
 		require.NoError(t, err)
 
-		assert.False(t, body.keepFlowing(t.Context()))
+		assert.False(t, body.keepFlowing())
 
 		assert.Zero(t, recorder.fullDuplexCalls())
 		assert.Empty(t, recorder.deadlines())
@@ -536,7 +523,7 @@ func TestRequestBody_KeepFlowing(t *testing.T) {
 				_, _ = body.Read(make([]byte, len("one")))
 			}()
 
-			assert.True(t, body.keepFlowing(t.Context()))
+			assert.True(t, body.keepFlowing())
 
 			assert.Equal(t, 1, recorder.fullDuplexCalls())
 			assert.Empty(t, recorder.deadlines())
@@ -548,7 +535,7 @@ func TestRequestBody_KeepFlowing(t *testing.T) {
 			body := newTrackedBody(t, &scriptedBody{chunks: []string{"one"}}, recorder)
 			start := time.Now()
 
-			assert.False(t, body.keepFlowing(t.Context()))
+			assert.False(t, body.keepFlowing())
 
 			assert.Zero(t, recorder.fullDuplexCalls())
 			assert.Equal(t, []time.Time{start.Add(unreadBodyGrace)}, recorder.deadlines())
@@ -561,7 +548,7 @@ func TestRequestBody_KeepFlowing(t *testing.T) {
 			body := newTrackedBody(t, &scriptedBody{chunks: []string{"one", "two"}}, recorder)
 			startReading(t, body)
 
-			assert.False(t, body.keepFlowing(t.Context()))
+			assert.False(t, body.keepFlowing())
 
 			assert.Len(t, recorder.deadlines(), 1)
 		})
@@ -572,7 +559,7 @@ func TestRequestBody_KeepFlowing(t *testing.T) {
 		body.http1 = false
 		startReading(t, body)
 
-		assert.False(t, body.keepFlowing(t.Context()))
+		assert.False(t, body.keepFlowing())
 
 		assert.Zero(t, recorder.fullDuplexCalls())
 		assert.Empty(t, recorder.deadlines())
@@ -740,7 +727,7 @@ func TestRequestBody_NoBody(t *testing.T) {
 	var body *requestBody
 
 	assert.NotPanics(t, func() {
-		assert.False(t, body.keepFlowing(t.Context()))
+		assert.False(t, body.keepFlowing())
 		body.renewReadDeadline(time.Minute)
 		body.Abandon()
 		body.release()

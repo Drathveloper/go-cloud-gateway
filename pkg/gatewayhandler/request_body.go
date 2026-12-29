@@ -238,7 +238,7 @@ func (b *requestBody) end() {
 // given up on as in the response of an error. That is not known any earlier: the http
 // transport sends the headers of the request, which a backend can answer to, before it
 // reads the body.
-func (b *requestBody) keepFlowing(ctx context.Context) bool {
+func (b *requestBody) keepFlowing() bool {
 	if b == nil || !b.http1 {
 		return false
 	}
@@ -248,7 +248,6 @@ func (b *requestBody) keepFlowing(ctx context.Context) bool {
 		select {
 		case <-ended:
 		case <-grace.C:
-		case <-ctx.Done():
 		}
 	}
 	b.mu.Lock()

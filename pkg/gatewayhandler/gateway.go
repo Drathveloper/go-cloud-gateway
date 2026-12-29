@@ -106,7 +106,7 @@ func (h *GatewayHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 		}
 		return
 	}
-	if !ctx.Route.Streaming && body.keepFlowing(ctx) {
+	if !ctx.Route.Streaming && body.keepFlowing() {
 		// The backend answered without waiting for the end of the body.
 		writer.Header().Set("Connection", "close")
 	}
