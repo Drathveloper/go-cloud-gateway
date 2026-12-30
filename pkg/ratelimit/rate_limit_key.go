@@ -2,6 +2,7 @@ package ratelimit
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/drathveloper/go-cloud-gateway/internal/pkg/shared"
 	"github.com/drathveloper/go-cloud-gateway/pkg/gateway"
@@ -120,7 +121,16 @@ func NewQueryKeyFunc(queryName string) KeyFunc {
 //
 // A request without the header gets the empty key, so all such requests share one bucket
 // and are limited together.
+//
+// The Host header is not one of the headers of a request in net/http. Its key is the host
+// of the request in lower case, without its port and without its final dot: they do not
+// make it another host, and a client could get a new bucket with each of them.
 func NewHeaderKeyFunc(headerName string) KeyFunc {
+	if strings.EqualFold(headerName, "Host") {
+		return func(ctx *gateway.Context) string {
+			return shared.CanonicalHost(ctx.Request.Host)
+		}
+	}
 	return func(ctx *gateway.Context) string {
 		return ctx.Request.Headers.Get(headerName)
 	}

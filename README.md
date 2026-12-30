@@ -299,6 +299,8 @@ The `Host` predicate matches the `Host` header, case-insensitively:
   `RateLimit` in `global-filters` limits each route separately, not the gateway as a whole.
 * Header values are literal strings. There are no generated or computed values: `value: uuid` sends the
   text `uuid`.
+* `AddRequestHeader` and `SetRequestHeader` cannot set `Host`: with `name: Host` the gateway does not start.
+  The backend gets the host of the route `uri` in `Host`, and the one the client sent in `X-Forwarded-Host`.
 * `RewritePath` replaces every match of `regexp` in the path with `replacement`, and leaves the path alone
   when there is no match. `replacement` can refer to capture groups as `$1` or `${name}` (`$\{name}` is also
   accepted). Both use the Go [regular expression syntax](https://pkg.go.dev/regexp/syntax).
@@ -419,6 +421,8 @@ finds the bucket empty is answered with `429 Too Many Requests`.
   overwrites them, so without such a proxy a client can choose its own `ip` key.
 * The requests that lack the header or the query parameter of a `header` or `query` key all get the same
   (empty) key, so they share one bucket and are limited together, whichever client sends them.
+* With `key: header` and `header-name: Host` every host has a bucket. The port, the final dot and the case of
+  the host are ignored: `example.org` and `EXAMPLE.org:8080` share one.
 
 ```yaml
 gateway:

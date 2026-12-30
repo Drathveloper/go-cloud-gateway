@@ -41,12 +41,17 @@ var copyBufPool = sync.Pool{
 // The body of the request is read into memory and stored in the body field.
 //
 // The body field is nil if the original request body is empty.
+//
+// The host field is the host the client sent, with its port if it sent one: net/http takes
+// it out of the headers. The backend gets the host of the uri of the route instead, so
+// changing the field does not change what is sent.
 type Request struct {
 	URL        *url.URL
 	Headers    http.Header
 	BodyReader *ReplayableBody
 	Method     string
 	RemoteAddr string
+	Host       string
 }
 
 // NewGatewayRequest creates a new gateway request from an http request.
@@ -56,6 +61,7 @@ func NewGatewayRequest(request *http.Request) *Request {
 		URL:        request.URL,
 		Method:     request.Method,
 		Headers:    request.Header,
+		Host:       request.Host,
 		BodyReader: NewReplayableBody(request.Body, request.ContentLength),
 	}
 }

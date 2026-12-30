@@ -103,6 +103,19 @@ func TestNewHeaderKeyFuncBuilder_ShouldSucceed(t *testing.T) {
 	}
 }
 
+func TestNewHeaderKeyFunc_HostIsTheHostOfTheRequest(t *testing.T) {
+	keyFunc := ratelimit.NewHeaderKeyFunc("host")
+
+	ctx, _ := gateway.NewGatewayContext(t.Context(), &gateway.Route{}, &gateway.Request{
+		Host: "A.Example.org.:8080",
+	})
+	key := keyFunc(ctx)
+
+	if key != "a.example.org" {
+		t.Errorf("expected key a.example.org actual %s", key)
+	}
+}
+
 func TestNewHeaderKeyFuncBuilder_ShouldReturnErrorWhenHeaderNameNotPresent(t *testing.T) {
 	expectedErr := "failed to convert 'header-name' attribute: value is required"
 	builder := ratelimit.NewHeaderKeyFuncBuilder()
