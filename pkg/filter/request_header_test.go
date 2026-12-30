@@ -33,6 +33,15 @@ func TestNewAddRequestHeaderBuilder(t *testing.T) {
 			expectedErr: errors.New("failed to convert 'name' attribute: value is required"),
 		},
 		{
+			name: "build should fail when name argument is the host",
+			args: map[string]any{
+				"name":  "hOST",
+				"value": "any1",
+			},
+			expectedErr: errors.New("failed to convert 'name' attribute: the Host header cannot be set: " +
+				"the backend gets the host of the route uri"),
+		},
+		{
 			name: "build should fail when value argument is not valid",
 			args: map[string]any{
 				"name": "First",
@@ -136,6 +145,15 @@ func TestNewSetRequestHeaderBuilder(t *testing.T) {
 				"value": "any1",
 			},
 			expectedErr: errors.New("failed to convert 'name' attribute: value is required"),
+		},
+		{
+			name: "build should fail when name argument is the host",
+			args: map[string]any{
+				"name":  "hOST",
+				"value": "any1",
+			},
+			expectedErr: errors.New("failed to convert 'name' attribute: the Host header cannot be set: " +
+				"the backend gets the host of the route uri"),
 		},
 		{
 			name: "build should fail when value argument is not valid",
