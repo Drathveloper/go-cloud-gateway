@@ -52,6 +52,8 @@ func (g *Gateway) Do(ctx *Context) error {
 		return g.handleBackendError(ctx, err)
 	}
 	ctx.Response = NewGatewayResponse(backendRes)
+	// Before the filters set any header: the backend must not be able to remove them.
+	shared.RemoveConnectionHeaders(ctx.Response.Headers)
 	if err = ctx.Route.Filters.PostProcessAll(ctx); err != nil {
 		_ = ctx.Response.BodyReader.Close()
 		return fmt.Errorf(gatewayErrMsg, ctx.Route.ID, err)
