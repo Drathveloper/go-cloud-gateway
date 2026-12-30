@@ -3,6 +3,7 @@ package shared
 import (
 	"net/http"
 	"net/textproto"
+	"slices"
 	"strings"
 )
 
@@ -22,6 +23,12 @@ var hopHeaders = []string{
 	"Trailer",
 	"Transfer-Encoding",
 	"Upgrade",
+}
+
+// IsHopByHopHeader reports whether the name, in any case, is one of the well-known
+// hop-by-hop headers, which RemoveHopByHopHeaders always removes.
+func IsHopByHopHeader(name string) bool {
+	return slices.Contains(hopHeaders, http.CanonicalHeaderKey(name))
 }
 
 // RemoveConnectionHeaders removes the headers nominated by the Connection header

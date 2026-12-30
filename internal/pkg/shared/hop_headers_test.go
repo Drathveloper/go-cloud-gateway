@@ -129,3 +129,26 @@ func TestRemoveHopByHopHeaders(t *testing.T) {
 		})
 	}
 }
+
+func TestIsHopByHopHeader(t *testing.T) {
+	tests := []struct {
+		name     string
+		expected bool
+	}{
+		{name: "Connection", expected: true},
+		{name: "TE", expected: true},
+		{name: "proxy-authorization", expected: true},
+		{name: "Transfer-Encoding", expected: true},
+		{name: "Content-Length", expected: false},
+		{name: "Host", expected: false},
+		{name: "X-Connection", expected: false},
+		{name: "", expected: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if actual := shared.IsHopByHopHeader(tt.name); actual != tt.expected {
+				t.Errorf("expected %t for %q actual %t", tt.expected, tt.name, actual)
+			}
+		})
+	}
+}

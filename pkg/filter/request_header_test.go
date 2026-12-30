@@ -38,7 +38,7 @@ func TestNewAddRequestHeaderBuilder(t *testing.T) {
 				"name":  "hOST",
 				"value": "any1",
 			},
-			expectedErr: errors.New("failed to convert 'name' attribute: the Host header cannot be set: " +
+			expectedErr: errors.New("failed to convert 'name' attribute: the Host header cannot be set or removed: " +
 				"the backend gets the host of the route uri"),
 		},
 		{
@@ -152,7 +152,7 @@ func TestNewSetRequestHeaderBuilder(t *testing.T) {
 				"name":  "hOST",
 				"value": "any1",
 			},
-			expectedErr: errors.New("failed to convert 'name' attribute: the Host header cannot be set: " +
+			expectedErr: errors.New("failed to convert 'name' attribute: the Host header cannot be set or removed: " +
 				"the backend gets the host of the route uri"),
 		},
 		{
