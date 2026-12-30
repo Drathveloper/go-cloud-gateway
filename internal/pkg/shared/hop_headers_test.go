@@ -8,6 +8,63 @@ import (
 	"github.com/drathveloper/go-cloud-gateway/internal/pkg/shared"
 )
 
+func TestRemoveConnectionHeaders(t *testing.T) {
+	tests := []struct {
+		header   http.Header
+		expected http.Header
+		name     string
+	}{
+		{
+			name: "nominated headers are removed in any case and from any line",
+			header: http.Header{
+				"Connection":   {"close, x-first-hop ,, X-SECOND-HOP", "X-Third-Hop"},
+				"X-First-Hop":  {"1"},
+				"X-Second-Hop": {"2"},
+				"X-Third-Hop":  {"3", "4"},
+				"X-Request-Id": {"abc123"},
+			},
+			expected: http.Header{"X-Request-Id": {"abc123"}},
+		},
+		{
+			name: "headers with the address of the client are kept",
+			header: http.Header{
+				"Connection":        {"x-forwarded-for, X-Real-IP, X-Forwarded-Host"},
+				"X-Forwarded-For":   {"198.51.100.1"},
+				"X-Real-Ip":         {"198.51.100.1"},
+				"X-Forwarded-Host":  {"example.org"},
+				"X-Forwarded-Proto": {"https"},
+			},
+			expected: http.Header{
+				"X-Forwarded-For":   {"198.51.100.1"},
+				"X-Real-Ip":         {"198.51.100.1"},
+				"X-Forwarded-Proto": {"https"},
+			},
+		},
+		{
+			name: "hop-by-hop headers that are not nominated are kept",
+			header: http.Header{
+				"Connection": {"keep-alive"},
+				"Upgrade":    {"websocket"},
+			},
+			expected: http.Header{"Upgrade": {"websocket"}},
+		},
+		{
+			name:     "nil header map is a no-op",
+			header:   nil,
+			expected: nil,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			shared.RemoveConnectionHeaders(tt.header)
+
+			if !reflect.DeepEqual(tt.expected, tt.header) {
+				t.Errorf("expected header %v actual %v", tt.expected, tt.header)
+			}
+		})
+	}
+}
+
 func TestRemoveHopByHopHeaders(t *testing.T) {
 	tests := []struct {
 		header   http.Header

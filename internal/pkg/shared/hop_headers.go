@@ -24,17 +24,34 @@ var hopHeaders = []string{
 	"Upgrade",
 }
 
-// RemoveHopByHopHeaders removes the hop-by-hop headers from the given header map:
-// first the ones nominated by the Connection header (RFC 7230 section 6.1), then
-// the well-known set. The map is modified in place.
-func RemoveHopByHopHeaders(header http.Header) {
+// RemoveConnectionHeaders removes the headers nominated by the Connection header
+// (RFC 9110 section 7.6.1), and the Connection header itself. The map is modified in place.
+//
+// The nominations are the ones of the peer that sent the message, so this must run before
+// the gateway sets any header of its own: otherwise the peer decides which of them get
+// through.
+//
+// The headers GetRemoteAddr reads are kept even when they are nominated. They are set by
+// the proxies in front of the gateway for every recipient, and a client whose Connection
+// header gets through those proxies could hide its address with it.
+func RemoveConnectionHeaders(header http.Header) {
 	for _, value := range header["Connection"] {
 		for name := range strings.SplitSeq(value, ",") {
-			if name = textproto.TrimString(name); name != "" {
-				header.Del(name)
+			switch name = http.CanonicalHeaderKey(textproto.TrimString(name)); name {
+			case xForwardedForHeader, xRealIPHeader:
+			default:
+				delete(header, name)
 			}
 		}
 	}
+	delete(header, "Connection")
+}
+
+// RemoveHopByHopHeaders removes the hop-by-hop headers from the given header map:
+// first the ones of RemoveConnectionHeaders, then the well-known set. The map is modified
+// in place.
+func RemoveHopByHopHeaders(header http.Header) {
+	RemoveConnectionHeaders(header)
 	for _, name := range hopHeaders {
 		header.Del(name)
 	}

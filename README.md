@@ -297,6 +297,9 @@ The `Host` predicate matches the `Host` header, case-insensitively:
   configuration order. On the way back they run in the reverse order.
 * **Global filters are instantiated once per route.** A filter that keeps state keeps it per route: a
   `RateLimit` in `global-filters` limits each route separately, not the gateway as a whole.
+* The `Connection` header of a request or of a response only removes headers that came with it, not the ones
+  that the gateway or a filter sets. It is applied before the filters run, so they see neither `Connection`
+  nor the headers it names. `X-Forwarded-For` and `X-Real-Ip` cannot be removed with it.
 * Header values are literal strings. There are no generated or computed values: `value: uuid` sends the
   text `uuid`.
 * `RewritePath` replaces every match of `regexp` in the path with `replacement`, and leaves the path alone

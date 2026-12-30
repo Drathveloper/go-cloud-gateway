@@ -80,6 +80,8 @@ func (h *GatewayHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 		h.notFound.ServeHTTP(writer, request)
 		return
 	}
+	// Before the gateway sets any header: the client must not be able to remove them.
+	shared.RemoveConnectionHeaders(request.Header)
 	shared.SetXForwardedHeaders(request)
 	gwRequest := gateway.NewGatewayRequest(request)
 	ctx, cancel := gateway.NewGatewayContext(request.Context(), route, gwRequest)
