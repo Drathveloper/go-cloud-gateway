@@ -131,9 +131,10 @@ func NewRemoveRequestHeaderBuilder() gateway.FilterBuilderFunc {
 	}
 }
 
-// PreProcess removes the header from the request.
+// PreProcess removes the header from the request. A removed User-Agent stays in the headers
+// without values, which keeps net/http from sending its own to the backend.
 func (f *RemoveRequestHeader) PreProcess(ctx *gateway.Context) error {
-	ctx.Request.Headers.Del(f.headerName)
+	removeHeader(ctx.Request.Headers, f.headerName, userAgentHeader)
 	return nil
 }
 

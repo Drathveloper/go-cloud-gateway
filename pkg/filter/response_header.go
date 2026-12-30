@@ -136,9 +136,10 @@ func (f *RemoveResponseHeader) PreProcess(_ *gateway.Context) error {
 	return nil
 }
 
-// PostProcess removes the header from the response.
+// PostProcess removes the header from the response. A removed Date or Content-Type stays in
+// the headers without values, which keeps net/http from sending its own to the client.
 func (f *RemoveResponseHeader) PostProcess(ctx *gateway.Context) error {
-	ctx.Response.Headers.Del(f.headerName)
+	removeHeader(ctx.Response.Headers, f.headerName, dateHeader, contentTypeHeader)
 	return nil
 }
 

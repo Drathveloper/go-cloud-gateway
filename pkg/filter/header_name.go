@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/drathveloper/go-cloud-gateway/internal/pkg/shared"
 )
@@ -28,6 +29,9 @@ const (
 	hostHeader             = "Host"
 	contentLengthHeader    = "Content-Length"
 	transferEncodingHeader = "Transfer-Encoding"
+	userAgentHeader        = "User-Agent"
+	dateHeader             = "Date"
+	contentTypeHeader      = "Content-Type"
 )
 
 // convertToHeaderName converts the given argument to the name of a header that passes the
@@ -84,4 +88,17 @@ func checkRemovableHeader(name string) error {
 		return fmt.Errorf("%w: %s is written from the length of the body", ErrManagedHeader, name)
 	}
 	return nil
+}
+
+// removeHeader removes the header without letting net/http write its own instead.
+//
+// The automatic headers are the ones net/http adds to a message that does not have them. It
+// leaves them out when their name is in the map without values.
+func removeHeader(headers http.Header, name string, automatic ...string) {
+	name = http.CanonicalHeaderKey(name)
+	if slices.Contains(automatic, name) {
+		headers[name] = nil
+		return
+	}
+	delete(headers, name)
 }

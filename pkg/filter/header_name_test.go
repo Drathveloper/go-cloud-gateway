@@ -2,9 +2,12 @@ package filter_test
 
 import (
 	"errors"
+	"net/http"
+	"reflect"
 	"testing"
 
 	"github.com/drathveloper/go-cloud-gateway/pkg/filter"
+	"github.com/drathveloper/go-cloud-gateway/pkg/gateway"
 )
 
 const (
@@ -85,4 +88,61 @@ func TestHeaderFilterBuilders_HeaderName(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A name without values is how net/http is told not to write a header of its own. The other
+// removed headers must not leave their name behind.
+func TestRemoveHeaderFilters_AutomaticHeaders(t *testing.T) {
+	const later = "later"
+	newContext := func(t *testing.T) *gateway.Context {
+		t.Helper()
+		newHeaders := func() http.Header {
+			return http.Header{"User-Agent": {"any"}, "Date": {"any"}, "Content-Type": {"any"}, "X-Tag": {"any"}}
+		}
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+		if err != nil {
+			t.Fatalf("failed to build request: %v", err)
+		}
+		request.Header = newHeaders()
+		ctx, cancel := gateway.NewGatewayContext(t.Context(), &gateway.Route{}, gateway.NewGatewayRequest(request))
+		t.Cleanup(cancel)
+		ctx.Response = &gateway.Response{Headers: newHeaders()}
+		return ctx
+	}
+	t.Run("request", func(t *testing.T) {
+		ctx := newContext(t)
+		for _, name := range []string{"user-agent", "date", "content-type", "x-tag"} {
+			_ = filter.NewRemoveRequestHeaderFilter(name).PreProcess(ctx)
+		}
+
+		expected := http.Header{"User-Agent": nil}
+		if !reflect.DeepEqual(ctx.Request.Headers, expected) {
+			t.Errorf("expected %#v actual %#v", expected, ctx.Request.Headers)
+		}
+
+		_ = filter.NewAddRequestHeaderFilter("User-Agent", later).PreProcess(ctx)
+
+		expected = http.Header{"User-Agent": {later}}
+		if !reflect.DeepEqual(ctx.Request.Headers, expected) {
+			t.Errorf("expected a later filter to set %#v actual %#v", expected, ctx.Request.Headers)
+		}
+	})
+	t.Run("response", func(t *testing.T) {
+		ctx := newContext(t)
+		for _, name := range []string{"user-agent", "date", "content-type", "x-tag"} {
+			_ = filter.NewRemoveResponseHeaderFilter(name).PostProcess(ctx)
+		}
+
+		expected := http.Header{"Date": nil, "Content-Type": nil}
+		if !reflect.DeepEqual(ctx.Response.Headers, expected) {
+			t.Errorf("expected %#v actual %#v", expected, ctx.Response.Headers)
+		}
+
+		_ = filter.NewAddResponseHeaderFilter("Content-Type", later).PostProcess(ctx)
+
+		expected = http.Header{"Date": nil, "Content-Type": {later}}
+		if !reflect.DeepEqual(ctx.Response.Headers, expected) {
+			t.Errorf("expected a later filter to set %#v actual %#v", expected, ctx.Response.Headers)
+		}
+	})
 }
