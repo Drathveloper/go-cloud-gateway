@@ -72,7 +72,7 @@ type Header struct {
 // field name (RFC 9110 section 5.6.2) with ErrInvalidHeaderName: a predicate on any of
 // them would be accepted and never match.
 func NewHeaderPredicate(header, regexpStr string) (*Header, error) {
-	if !isHeaderFieldName(header) {
+	if !shared.IsHeaderFieldName(header) {
 		return nil, fmt.Errorf(
 			"%w %q: it is not a header field name, so no request can carry it", ErrInvalidHeaderName, header)
 	}
@@ -234,30 +234,4 @@ func trimOptionalWhitespace(element string) string {
 
 func isOptionalWhitespace(char byte) bool {
 	return char == ' ' || char == '\t'
-}
-
-// isHeaderFieldName reports whether the name is a token (RFC 9110 section 5.6.2), which
-// is what a header field name is. The server answers 400 Bad Request to anything else, so
-// such a header never reaches the predicate. That includes the pseudo-headers of HTTP/2
-// (":authority", ":path" and the rest), which are not headers and are not in
-// Request.Header.
-func isHeaderFieldName(name string) bool {
-	if name == "" {
-		return false
-	}
-	for i := range len(name) {
-		if !isTokenChar(name[i]) {
-			return false
-		}
-	}
-	return true
-}
-
-func isTokenChar(char byte) bool {
-	switch {
-	case char >= 'a' && char <= 'z', char >= 'A' && char <= 'Z', char >= '0' && char <= '9':
-		return true
-	default:
-		return strings.IndexByte("!#$%&'*+-.^_`|~", char) != -1
-	}
 }

@@ -1,9 +1,7 @@
 package filter
 
 import (
-	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/drathveloper/go-cloud-gateway/internal/pkg/shared"
 	"github.com/drathveloper/go-cloud-gateway/pkg/gateway"
@@ -19,23 +17,6 @@ const (
 	// RemoveRequestHeaderFilterName is the name of the filter.
 	RemoveRequestHeaderFilterName = "RemoveRequestHeader"
 )
-
-// ErrHostRequestHeader is returned when a filter is configured to set the Host header of the
-// request. The backend always gets the host of the route uri, so the filter would do nothing.
-var ErrHostRequestHeader = errors.New("the Host header cannot be set: the backend gets the host of the route uri")
-
-// convertToSettableHeader converts the given argument to the name of a header that a filter
-// can set in the request.
-func convertToSettableHeader(arg any) (string, error) {
-	name, err := shared.ConvertToString(arg)
-	if err != nil {
-		return "", err //nolint:wrapcheck
-	}
-	if strings.EqualFold(name, "Host") {
-		return "", ErrHostRequestHeader
-	}
-	return name, nil
-}
 
 // AddRequestHeader is a filter that adds a header to the request.
 type AddRequestHeader struct {
@@ -54,7 +35,7 @@ func NewAddRequestHeaderFilter(name, value string) *AddRequestHeader {
 // NewAddRequestHeaderBuilder creates a new AddRequestHeaderBuilder.
 func NewAddRequestHeaderBuilder() gateway.FilterBuilderFunc {
 	return func(args map[string]any) (gateway.Filter, error) {
-		name, err := convertToSettableHeader(args["name"])
+		name, err := convertToHeaderName(args["name"], checkSettableRequestHeader)
 		if err != nil {
 			return nil, fmt.Errorf("failed to convert 'name' attribute: %w", err)
 		}
@@ -91,7 +72,7 @@ type SetRequestHeader struct {
 // NewSetRequestHeaderBuilder creates a new SetRequestHeaderBuilder.
 func NewSetRequestHeaderBuilder() gateway.FilterBuilderFunc {
 	return func(args map[string]any) (gateway.Filter, error) {
-		name, err := convertToSettableHeader(args["name"])
+		name, err := convertToHeaderName(args["name"], checkSettableRequestHeader)
 		if err != nil {
 			return nil, fmt.Errorf("failed to convert 'name' attribute: %w", err)
 		}
@@ -142,7 +123,7 @@ func NewRemoveRequestHeaderFilter(name string) *RemoveRequestHeader {
 // NewRemoveRequestHeaderBuilder creates a new RemoveRequestHeaderBuilder.
 func NewRemoveRequestHeaderBuilder() gateway.FilterBuilderFunc {
 	return func(args map[string]any) (gateway.Filter, error) {
-		name, err := shared.ConvertToString(args["name"])
+		name, err := convertToHeaderName(args["name"], checkRemovableRequestHeader)
 		if err != nil {
 			return nil, fmt.Errorf("failed to convert 'name' attribute: %w", err)
 		}

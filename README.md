@@ -388,8 +388,15 @@ gateway:
   nor the headers it names. `X-Forwarded-For` and `X-Real-Ip` cannot be removed with it.
 * Header values are literal strings. There are no generated or computed values: `value: uuid` sends the
   text `uuid`.
-* `AddRequestHeader` and `SetRequestHeader` cannot set `Host`: with `name: Host` the gateway does not start.
-  The backend gets the host of the route `uri` in `Host`, and the one the client sent in `X-Forwarded-Host`.
+* The gateway does not start when a header filter could not do what it is asked to:
+
+  | Header                                                         | Rejected in                              | Why                                    |
+  |----------------------------------------------------------------|------------------------------------------|----------------------------------------|
+  | `Host`                                                         | The three filters of the request         | The backend gets the host of the route `uri` in `Host`, and the one the client sent in `X-Forwarded-Host`. |
+  | `Content-Length`                                               | All of them                              | It is written from the length of the body. |
+  | `Transfer-Encoding`                                            | All of them                              | It is written from the length of the body. |
+  | `Connection`, `Proxy-Connection`, `Keep-Alive`, `Proxy-Authenticate`, `Proxy-Authorization`, `Te`, `Trailer`, `Upgrade` | `Add…` and `Set…` | They are only meant for one connection and are never forwarded. Removing them is accepted, but not needed. |
+  | Anything that is not a header name, such as `X Tag` or `X-Tag:` | All of them                              | No request or response can carry it.   |
 * `RewritePath` replaces every match of `regexp` in the path with `replacement`, and leaves the path alone
   when there is no match. `replacement` can refer to capture groups as `$1` or `${name}` (`$\{name}` is also
   accepted). Both use the Go [regular expression syntax](https://pkg.go.dev/regexp/syntax).

@@ -35,7 +35,7 @@ func NewAddResponseHeaderFilter(name, value string) *AddResponseHeader {
 // NewAddResponseHeaderBuilder creates a new AddResponseHeaderBuilder.
 func NewAddResponseHeaderBuilder() gateway.FilterBuilderFunc {
 	return func(args map[string]any) (gateway.Filter, error) {
-		name, err := shared.ConvertToString(args["name"])
+		name, err := convertToHeaderName(args["name"], checkSettableHeader)
 		if err != nil {
 			return nil, fmt.Errorf("failed to convert 'name' attribute: %w", err)
 		}
@@ -80,7 +80,7 @@ func NewSetResponseHeaderFilter(name, value string) *SetResponseHeader {
 // NewSetResponseHeaderBuilder creates a new SetResponseHeaderBuilder.
 func NewSetResponseHeaderBuilder() gateway.FilterBuilderFunc {
 	return func(args map[string]any) (gateway.Filter, error) {
-		name, err := shared.ConvertToString(args["name"])
+		name, err := convertToHeaderName(args["name"], checkSettableHeader)
 		if err != nil {
 			return nil, fmt.Errorf("failed to convert 'name' attribute: %w", err)
 		}
@@ -123,7 +123,7 @@ func NewRemoveResponseHeaderFilter(name string) *RemoveResponseHeader {
 // NewRemoveResponseHeaderBuilder creates a new RemoveResponseHeaderBuilder.
 func NewRemoveResponseHeaderBuilder() gateway.FilterBuilderFunc {
 	return func(args map[string]any) (gateway.Filter, error) {
-		name, err := shared.ConvertToString(args["name"])
+		name, err := convertToHeaderName(args["name"], checkRemovableHeader)
 		if err != nil {
 			return nil, fmt.Errorf("failed to convert 'name' attribute: %w", err)
 		}
