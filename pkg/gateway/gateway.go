@@ -83,6 +83,9 @@ func (g *Gateway) Do(ctx *Context) error {
 
 func (g *Gateway) buildProxyRequest(ctx *Context) *http.Request {
 	shared.RemoveHopByHopHeaders(ctx.Request.Headers)
+	// The backend must not take the gateway for the client, nor get another User-Agent in
+	// place of the one a filter removed.
+	shared.OmitMissingHeader(ctx.Request.Headers, "User-Agent")
 	req := &http.Request{
 		ContentLength: ctx.Request.BodyReader.Len(),
 		Method:        ctx.Request.Method,

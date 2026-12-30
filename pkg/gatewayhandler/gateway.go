@@ -162,6 +162,9 @@ func (h *GatewayHandler) writeResponse(writer http.ResponseWriter, ctx *gateway.
 	defer response.BodyReader.Close() //nolint:errcheck
 	shared.RemoveHopByHopHeaders(response.Headers)
 	shared.WriteHeader(writer, response.Headers)
+	// The server would guess the type from the body, and tell the client something the
+	// backend did not say.
+	shared.OmitMissingHeader(writer.Header(), "Content-Type")
 	if length := response.BodyReader.Len(); length >= 0 {
 		writer.Header().Set("Content-Length", strconv.FormatInt(length, 10))
 	} else {

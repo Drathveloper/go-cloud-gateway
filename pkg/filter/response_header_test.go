@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -327,5 +328,32 @@ func TestRemoveResponseHeaderFilter_PreProcess(t *testing.T) {
 	f := filter.NewRemoveResponseHeaderFilter("")
 	if err := f.PreProcess(nil); err != nil {
 		t.Errorf("expected nil err actual %s", err)
+	}
+}
+
+// A Date without values is how the gateway knows that it must not add its own. The other
+// headers leave nothing behind.
+func TestRemoveResponseHeaderFilter_Date(t *testing.T) {
+	response := &gateway.Response{Headers: http.Header{
+		"Date":         {"Tue, 01 Jan 2030 00:00:00 GMT"},
+		"Content-Type": {"application/json"},
+		"X-Tag":        {"any"},
+	}}
+	ctx := &gateway.Context{Response: response}
+
+	for _, name := range []string{"date", "content-type", "x-tag"} {
+		_ = filter.NewRemoveResponseHeaderFilter(name).PostProcess(ctx)
+	}
+
+	expected := http.Header{"Date": nil}
+	if !reflect.DeepEqual(response.Headers, expected) {
+		t.Errorf("expected %#v actual %#v", expected, response.Headers)
+	}
+
+	_ = filter.NewAddResponseHeaderFilter("Date", "later").PostProcess(ctx)
+
+	expected = http.Header{"Date": {"later"}}
+	if !reflect.DeepEqual(response.Headers, expected) {
+		t.Errorf("expected a later filter to set %#v actual %#v", expected, response.Headers)
 	}
 }
