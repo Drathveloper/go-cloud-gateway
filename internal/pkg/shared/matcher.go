@@ -15,8 +15,9 @@ const (
 // PathPattern is a path pattern compiled once, so that matching a request path does not
 // have to split the pattern again.
 //
-// A pattern is a list of segments separated by '/'. Leading and trailing separators are
-// not significant. A segment is either:
+// A pattern is a list of segments separated by '/'. Leading, trailing and repeated
+// separators are not significant, neither in the pattern nor in the path. A segment is
+// either:
 //
 //   - '**', which matches any number of path segments, including none.
 //   - a literal that may contain '*', which matches any number of characters within the
@@ -34,7 +35,11 @@ func CompilePathPattern(pattern string) PathPattern {
 	if pattern == "" {
 		return PathPattern{empty: true}
 	}
-	segments := strings.Split(strings.Trim(pattern, string(pathSeparator)), string(pathSeparator))
+	segments := strings.FieldsFunc(pattern, func(char rune) bool { return char == pathSeparator })
+	if len(segments) == 0 {
+		// The root is a path of one empty segment: see matchSegments.
+		segments = []string{""}
+	}
 	return PathPattern{
 		segments: segments,
 		matchAll: len(segments) == 1 && segments[0] == recursiveWildcard,
@@ -89,13 +94,18 @@ func (p *PathPattern) matchSegments(path string) bool {
 }
 
 // nextSegment returns the path segment that starts at pos and the offset of the segment
-// after it, which is past the end of the path for the last segment.
+// after it, which is past the end of the path for the last segment. Repeated separators
+// count as one: "/admin//users" is the path "/admin/users".
 func nextSegment(path string, pos int) (string, int) {
 	end := strings.IndexByte(path[pos:], pathSeparator)
 	if end == -1 {
 		return path[pos:], len(path) + 1
 	}
-	return path[pos : pos+end], pos + end + 1
+	next := pos + end + 1
+	for next < len(path) && path[next] == pathSeparator {
+		next++
+	}
+	return path[pos : pos+end], next
 }
 
 //nolint:cyclop
@@ -104,13 +114,15 @@ func simpleMatch(pattern, str string) bool {
 	starIdx, match := -1, 0
 	for sIdx < len(str) {
 		switch {
-		case pIdx < len(pattern) && (pattern[pIdx] == str[sIdx] || pattern[pIdx] == '?'):
-			pIdx++
-			sIdx++
+		// Before the literal comparison: a '*' of the pattern is a wildcard also when
+		// the segment has a '*' of its own at that place.
 		case pIdx < len(pattern) && pattern[pIdx] == '*':
 			starIdx = pIdx
 			match = sIdx
 			pIdx++
+		case pIdx < len(pattern) && (pattern[pIdx] == str[sIdx] || pattern[pIdx] == '?'):
+			pIdx++
+			sIdx++
 		case starIdx != -1:
 			pIdx = starIdx + 1
 			match++
@@ -138,7 +150,8 @@ func simpleMatch(pattern, str string) bool {
 //
 // Matching is case-insensitive, as host names are. The port of the host is ignored unless
 // the pattern has one itself: "example.org" matches "example.org:8080", while
-// "example.org:8080" only matches that host on that port.
+// "example.org:8080" only matches that host on that port. The final dot of a fully
+// qualified name is ignored too: "example.org." is the host "example.org".
 type HostPattern struct {
 	regex    *regexp.Regexp
 	literal  string
@@ -148,7 +161,7 @@ type HostPattern struct {
 
 // CompileHostPattern compiles the given host pattern.
 func CompileHostPattern(pattern string) (HostPattern, error) {
-	pattern = strings.ToLower(pattern)
+	pattern = withoutRootDot(strings.ToLower(pattern))
 	if pattern == recursiveWildcard {
 		return HostPattern{matchAll: true}, nil
 	}
@@ -171,6 +184,7 @@ func (p *HostPattern) Match(host string) bool {
 	if p.matchAll {
 		return true
 	}
+	host = withoutRootDot(host)
 	if !p.withPort {
 		host = hostWithoutPort(host)
 	}
@@ -208,6 +222,16 @@ func hostPatternToRegex(pattern string) string {
 	}
 	regex.WriteByte('$')
 	return regex.String()
+}
+
+// withoutRootDot returns the host, port included, without the dot a fully qualified name
+// ends with. It only allocates for a host that has both that dot and a port.
+func withoutRootDot(host string) string {
+	name := hostWithoutPort(host)
+	if len(name) <= 1 || name[len(name)-1] != '.' {
+		return host
+	}
+	return name[:len(name)-1] + host[len(name):]
 }
 
 // hostWithoutPort returns the host without its port, if it has one. An IPv6 literal

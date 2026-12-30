@@ -63,7 +63,7 @@ func Initialize(opts *Options) (*http.Server, error) {
 	for _, customHandler := range opts.ServerOptions.CustomHandlers {
 		mux.Handle(customHandler.Method+" "+customHandler.Path, customHandler.Handler)
 	}
-	mux.Handle("/", gatewayHandler)
+	mux.Handle("/", redirectDotSegments(gatewayHandler))
 
 	server := &http.Server{
 		Handler:           mux,

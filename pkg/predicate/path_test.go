@@ -79,6 +79,84 @@ func TestPath_Test(t *testing.T) {
 			PredicatePath: []string{},
 			Expected:      false,
 		},
+		{
+			Name:          "Path should match a literal pattern when a character of it comes encoded",
+			ReqPath:       "/files/my%20file",
+			PredicatePath: []string{"/files/my file"},
+			Expected:      true,
+		},
+		{
+			Name:          "Path should match a literal pattern when an unreserved character comes encoded",
+			ReqPath:       "/files/%6Dy%20file",
+			PredicatePath: []string{"/files/my file"},
+			Expected:      true,
+		},
+		{
+			Name:          "Path should match a recursive pattern when the separator is encoded",
+			ReqPath:       "/admin%2Fusers",
+			PredicatePath: []string{"/admin/**"},
+			Expected:      true,
+		},
+		{
+			Name:          "Path should match a recursive pattern when the separator is encoded in lower case",
+			ReqPath:       "/admin%2fusers",
+			PredicatePath: []string{"/admin/**"},
+			Expected:      true,
+		},
+		{
+			Name:          "Path should match a recursive pattern when the leading separator is repeated encoded",
+			ReqPath:       "/%2Fadmin/users",
+			PredicatePath: []string{"/admin/**"},
+			Expected:      true,
+		},
+		{
+			Name:          "Path should match a literal pattern when the separator is encoded",
+			ReqPath:       "/admin%2Fusers",
+			PredicatePath: []string{"/admin/users"},
+			Expected:      true,
+		},
+		{
+			Name:          "Path should not match a pattern with one segment less when the separator is encoded",
+			ReqPath:       "/admin%2Fusers",
+			PredicatePath: []string{"/*", "/admin*"},
+			Expected:      false,
+		},
+		{
+			Name:          "Path should match a literal pattern when the separator is repeated encoded",
+			ReqPath:       "/admin%2F%2Fusers",
+			PredicatePath: []string{"/admin/users"},
+			Expected:      true,
+		},
+		{
+			Name:          "Path should match a literal pattern when the separator is repeated",
+			ReqPath:       "/admin///users//",
+			PredicatePath: []string{"/admin/users"},
+			Expected:      true,
+		},
+		{
+			Name:          "Path should match when the separator of the pattern is repeated",
+			ReqPath:       "/admin/users",
+			PredicatePath: []string{"//admin//users/"},
+			Expected:      true,
+		},
+		{
+			Name:          "Path should match the root when the separator is repeated",
+			ReqPath:       "/%2F",
+			PredicatePath: []string{"/"},
+			Expected:      true,
+		},
+		{
+			Name:          "Path should match a url in a segment with a recursive pattern",
+			ReqPath:       "/proxy/https%3A%2F%2Fexample.org%2Fa",
+			PredicatePath: []string{"/proxy/**"},
+			Expected:      true,
+		},
+		{
+			Name:          "Path should not take an encoded percent sign followed by 2F as a separator",
+			ReqPath:       "/admin%252Fusers",
+			PredicatePath: []string{"/admin/**"},
+			Expected:      false,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.Name, func(t *testing.T) {

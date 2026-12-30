@@ -44,6 +44,10 @@ func NewPathPredicateBuilder() gateway.PredicateBuilderFunc {
 //
 // If the request path does not match any pattern, the predicate will return false.
 // If the request path matches at least one pattern, the predicate will return true.
+//
+// It is the decoded path that is matched: a request goes to the same route however the
+// client encodes its path. That includes the separator: were "%2F" not one, "/admin%2Fusers"
+// would get around the route of "/admin/**" and its filters.
 func (p *Path) Test(r *http.Request) bool {
 	for i := range p.patterns {
 		if p.patterns[i].Match(r.URL.Path) {

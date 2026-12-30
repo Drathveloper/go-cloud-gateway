@@ -274,6 +274,42 @@ func TestHostPattern_Match(t *testing.T) {
 			expected: true,
 		},
 		{
+			name:     "literal pattern should ignore the final dot of the host",
+			pattern:  "exact.host.com",
+			host:     "exact.host.com.",
+			expected: true,
+		},
+		{
+			name:     "literal pattern should ignore the final dot of the host before its port",
+			pattern:  "exact.host.com",
+			host:     "exact.host.com.:8080",
+			expected: true,
+		},
+		{
+			name:     "wildcard pattern should ignore the final dot of the host",
+			pattern:  "*.host.com",
+			host:     "exact.host.com.",
+			expected: true,
+		},
+		{
+			name:     "pattern with port should ignore the final dot of the host",
+			pattern:  "exact.host.com:8080",
+			host:     "exact.host.com.:8080",
+			expected: true,
+		},
+		{
+			name:     "final dot of the pattern should be ignored",
+			pattern:  "exact.host.com.",
+			host:     "exact.host.com",
+			expected: true,
+		},
+		{
+			name:     "only one final dot should be ignored",
+			pattern:  "exact.host.com",
+			host:     "exact.host.com..",
+			expected: false,
+		},
+		{
 			name:     "pattern with port should not match another port",
 			pattern:  "exact.host.com:8080",
 			host:     "exact.host.com:9090",
@@ -339,6 +375,64 @@ func TestHostPattern_Match(t *testing.T) {
 			result := pattern.Match(tt.host)
 			if tt.expected != result {
 				t.Errorf("expected %t actual %t", tt.expected, result)
+			}
+		})
+	}
+}
+
+// A '*' of the pattern is a wildcard whatever the segment has at that place, a '*' of
+// its own included: it used to be compared as a literal there, and the rest of the
+// pattern was then held against a segment that the wildcard would have matched.
+func TestPathPattern_Match_WildcardOverALiteralAsterisk(t *testing.T) {
+	tests := []struct {
+		name    string
+		pattern string
+		path    string
+		match   bool
+	}{
+		{
+			name:    "wildcard should match a segment that starts with an asterisk",
+			pattern: "/files/*.css",
+			path:    "/files/*x.css",
+			match:   true,
+		},
+		{
+			name:    "wildcard should match an asterisk and what follows it",
+			pattern: "/a*",
+			path:    "/a*b",
+			match:   true,
+		},
+		{
+			name:    "wildcard should match a lone asterisk",
+			pattern: "/a/*",
+			path:    "/a/*",
+			match:   true,
+		},
+		{
+			name:    "wildcard between literals should match a segment full of asterisks",
+			pattern: "/a*b",
+			path:    "/a***b",
+			match:   true,
+		},
+		{
+			name:    "literal after the wildcard should still be required",
+			pattern: "/files/*.css",
+			path:    "/files/*x.js",
+			match:   false,
+		},
+		{
+			name:    "wildcard should not cross a separator after an asterisk",
+			pattern: "/files/*.css",
+			path:    "/files/*/x.css",
+			match:   false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			pattern := shared.CompilePathPattern(tt.pattern)
+
+			if actual := pattern.Match(tt.path); actual != tt.match {
+				t.Errorf("path %q: expected %t actual %t", tt.path, tt.match, actual)
 			}
 		})
 	}
