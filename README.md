@@ -388,9 +388,12 @@ gateway:
   nor the headers it names. `X-Forwarded-For` and `X-Real-Ip` cannot be removed with it.
 * Header values are literal strings. There are no generated or computed values: `value: uuid` sends the
   text `uuid`.
-* A removed header is not sent at all, and nothing is sent in its place. The exception is `Accept-Encoding`: by
-  default the gateway asks the backend for gzip in the requests without it, and decompresses the response. With
-  `disable-compression: true`, described in [HTTP client](#http-client), the backend does not get it.
+* The gateway does not make up a `User-Agent` for the requests that have none, nor a `Content-Type` for the
+  responses of the backend, whether they came without it or a filter removed it. It adds a `Date` to the
+  responses that come without it, as a proxy has to, but not to the ones a filter removed it from.
+* By default the gateway asks the backend for gzip in the requests without `Accept-Encoding`, also when a filter
+  removed it, and decompresses the response. With `disable-compression: true`, described in
+  [HTTP client](#http-client), the backend does not get that header.
 * The gateway does not start when a header filter could not do what it is asked to:
 
   | Header                                                         | Rejected in                              | Why                                    |

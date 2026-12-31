@@ -75,8 +75,10 @@ func TestGatewayHandler_ServeHTTP(t *testing.T) {
 				BodyReader: gateway.NewReplayableBody(io.NopCloser(bytes.NewBufferString("test")), int64(4)),
 				Status:     http.StatusOK,
 			},
+			// a name without values is not sent, and keeps the server from guessing the type.
 			expectedHeaders: http.Header{
 				"Content-Length": {"4"},
+				"Content-Type":   nil,
 			},
 			expectedBody: "test",
 			gatewayErr:   nil,
@@ -101,7 +103,7 @@ func TestGatewayHandler_ServeHTTP(t *testing.T) {
 			},
 			// the transfer encoding is the server's choice: the handler must not
 			// set it by hand, and the backend hop-by-hop header must not leak.
-			expectedHeaders: http.Header{},
+			expectedHeaders: http.Header{"Content-Type": nil},
 			expectedBody:    "test",
 			gatewayErr:      nil,
 		},
@@ -167,6 +169,30 @@ func TestGatewayHandler_ServeHTTP(t *testing.T) {
 				t.Errorf("expected headers %v actual %v", tt.expectedHeaders, recorder.Header())
 			}
 		})
+	}
+}
+
+// The gateway does not know the type of a response that comes without it, but a handler
+// around the gateway may.
+func TestGatewayHandler_ServeHTTP_KeepsTheContentTypeOfAnOuterHandler(t *testing.T) {
+	gw := &mockGateway{
+		doFunc: func(ctx *gateway.Context) error {
+			ctx.Response = &gateway.Response{
+				Headers:    http.Header{},
+				BodyReader: gateway.NewReplayableBody(io.NopCloser(strings.NewReader("test")), 4),
+				Status:     http.StatusOK,
+			}
+			return nil
+		},
+	}
+	gwHandler := gatewayhandler.NewGatewayHandler(gw, gateway.Routes{{ID: "r1"}}, nil)
+	recorder := httptest.NewRecorder()
+	recorder.Header().Set("Content-Type", "application/x-outer")
+
+	gwHandler.ServeHTTP(recorder, newTestRequest(t, http.MethodGet, "http://localhost:8080/test", nil))
+
+	if got := recorder.Result().Header["Content-Type"]; !slices.Equal(got, []string{"application/x-outer"}) {
+		t.Errorf("expected the content type of the outer handler, actual %q", got)
 	}
 }
 

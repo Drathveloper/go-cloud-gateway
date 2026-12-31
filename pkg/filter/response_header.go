@@ -2,6 +2,7 @@ package filter
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/drathveloper/go-cloud-gateway/internal/pkg/shared"
 	"github.com/drathveloper/go-cloud-gateway/pkg/gateway"
@@ -136,10 +137,14 @@ func (f *RemoveResponseHeader) PreProcess(_ *gateway.Context) error {
 	return nil
 }
 
-// PostProcess removes the header from the response. A removed Date or Content-Type stays in
-// the headers without values, which keeps net/http from sending its own to the client.
+// PostProcess removes the header from the response. A removed Date stays in the headers
+// without values: the gateway adds a Date to the responses that come without it, and that is
+// how it tells them from the ones it was removed from.
 func (f *RemoveResponseHeader) PostProcess(ctx *gateway.Context) error {
-	removeHeader(ctx.Response.Headers, f.headerName, dateHeader, contentTypeHeader)
+	ctx.Response.Headers.Del(f.headerName)
+	if strings.EqualFold(f.headerName, dateHeader) {
+		shared.OmitMissingHeader(ctx.Response.Headers, dateHeader)
+	}
 	return nil
 }
 
